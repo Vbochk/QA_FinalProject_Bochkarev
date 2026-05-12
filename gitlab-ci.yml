@@ -1,0 +1,12 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+allure-results/
+allure-results-api/
+allure-results-ui/
+debug_screenshots/
+*.png
+.idea/

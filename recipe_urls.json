@@ -1,0 +1,236 @@
+import os
+import requests
+from dotenv import load_dotenv
+from typing import Optional, Dict, List, Any
+from requests.exceptions import RequestException
+
+load_dotenv()
+
+
+class TandoorAPIClient:
+    """Клиент для работы с Tandoor API"""
+
+    def __init__(self, base_url: str = None, token: str = None):
+        self.base_url = (base_url or os.getenv("BASE_URL", "https://app.tandoor.dev")).rstrip("/")
+        self.token = token or os.getenv("TANDOOR_TOKEN")
+
+        if not self.token:
+            raise ValueError("API токен не найден. Укажите TANDOOR_TOKEN в .env файле")
+
+        self.headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Content-Type": "application/json",
+        }
+        self.session = requests.Session()
+        self.session.headers.update(self.headers)
+
+    def _make_request(self, method: str, endpoint: str, **kwargs) -> requests.Response:
+        """Универсальный метод для выполнения запросов"""
+        url = f"{self.base_url}{endpoint}"
+
+        try:
+            print(f"[API] {method} {url}")
+            response = self.session.request(
+                method=method.upper(),
+                url=url,
+                timeout=30,
+                **kwargs,
+            )
+            response.raise_for_status()
+            return response
+        except RequestException as e:
+            print(f"[API] Ошибка: {e}")
+            if hasattr(e, 'response') and e.response is not None:
+                print(f"[API] Ответ: {e.response.text}")
+            raise
+
+    # --- Методы для рецептов (Recipe) ---
+
+    def get_recipes(self, page: int = 1, page_size: int = 25) -> Dict:
+        """Получает список рецептов"""
+        response = self._make_request("GET", "/api/recipe/",
+                                      params={"page": page, "page_size": page_size})
+        return response.json()
+
+    def create_recipe(self, name: str, **kwargs) -> Dict:
+        """Создаёт новый рецепт с правильной структурой Step, включая ingredients"""
+
+        # Обрабатываем steps в правильном формате
+        steps_data = kwargs.get("steps", [])
+
+        # Преобразуем steps в правильный формат для API
+        formatted_steps = []
+        if steps_data:
+            for i, step in enumerate(steps_data):
+                # Базовая структура шага с обязательным полем ingredients
+                formatted_step = {
+                    "name": step.get("name", f"Step {i + 1}"),
+                    "order": step.get("order", i + 1),
+                    "instruction": step.get("instruction", ""),
+                    "ingredients": step.get("ingredients", [])  # Обязательное поле
+                }
+
+                # Если ingredients не указаны, добавляем пустой список
+                if "ingredients" not in step:
+                    formatted_step["ingredients"] = []
+
+                formatted_steps.append(formatted_step)
+
+        # Если steps не предоставлены, добавляем шаг по умолчанию с пустыми ingredients
+        if not formatted_steps:
+            formatted_steps = [{
+                "name": "Preparation",
+                "order": 1,
+                "instruction": "Prepare the recipe according to instructions",
+                "ingredients": []  # Обязательное поле
+            }]
+
+        # Базовые обязательные поля
+        data = {
+            "name": name,
+            "steps": formatted_steps,
+        }
+
+        # Добавляем опциональные поля
+        optional_fields = [
+            "description", "servings", "working_time", "waiting_time",
+            "source_url", "internal", "private", "show_ingredient_overview"
+        ]
+
+        for field in optional_fields:
+            if field in kwargs and kwargs[field] is not None:
+                data[field] = kwargs[field]
+
+        print(f"[API] Создание рецепта с {len(formatted_steps)} шагами")
+        response = self._make_request("POST", "/api/recipe/", json=data)
+        return response.json()
+
+    def get_recipe(self, recipe_id: int) -> Dict:
+        """Получает рецепт по ID"""
+        response = self._make_request("GET", f"/api/recipe/{recipe_id}/")
+        return response.json()
+
+    def delete_recipe(self, recipe_id: int) -> bool:
+        """Удаляет рецепт по ID"""
+        response = self._make_request("DELETE", f"/api/recipe/{recipe_id}/")
+        return response.status_code == 204
+
+    # --- Методы для импорта рецептов ---
+    # В Tandoor импорт может быть доступен только через веб-интерфейс
+    # Поэтому для тестов мы будем использовать существующие рецепты
+
+    # --- Методы для типов питания (Meal Type) ---
+
+    def get_meal_types(self, page: int = 1, page_size: int = 100) -> Dict:
+        """Получает список типов питания"""
+        response = self._make_request("GET", "/api/meal-type/",
+                                      params={"page": page, "page_size": page_size})
+        return response.json()
+
+    def create_meal_type(self, name: str, order: int = 0, time: Optional[str] = None,
+                         color: Optional[str] = None, default: bool = False) -> Dict:
+        """Создаёт новый тип питания"""
+        data = {
+            "name": name,
+            "order": order,
+            "default": default
+        }
+        if time:
+            data["time"] = time
+        if color:
+            data["color"] = color
+
+        response = self._make_request("POST", "/api/meal-type/", json=data)
+        return response.json()
+
+    def get_meal_type(self, meal_type_id: int) -> Dict:
+        """Получает тип питания по ID"""
+        response = self._make_request("GET", f"/api/meal-type/{meal_type_id}/")
+        return response.json()
+
+    def delete_meal_type(self, meal_type_id: int) -> bool:
+        """Удаляет тип питания"""
+        response = self._make_request("DELETE", f"/api/meal-type/{meal_type_id}/")
+        return response.status_code == 204
+
+    # --- Методы для планов питания (Meal Plan) ---
+
+    def create_meal_plan(self, recipe: int, from_date: str, to_date: str,
+                         meal_type: Optional[int] = None, servings: int = 1,
+                         add_to_shoppinglist: bool = False, title: Optional[str] = None) -> Dict:
+        """
+        Создаёт новый план питания.
+
+        Args:
+            recipe: ID рецепта
+            from_date: Дата начала (YYYY-MM-DD)
+            to_date: Дата окончания (YYYY-MM-DD)
+            meal_type: ID типа питания (опционально)
+            servings: Количество порций
+            add_to_shoppinglist: Добавлять ли в список покупок
+            title: Название плана (опционально)
+        """
+        payload = {
+            "recipe": recipe,
+            "from_date": from_date,  # Важно: используем from_date, а не start_date
+            "to_date": to_date,  # Важно: используем to_date, а не end_date
+            "servings": servings,
+            "add_to_shoppinglist": add_to_shoppinglist,
+        }
+
+        # Добавляем meal_type только если он указан
+        if meal_type is not None:
+            payload["meal_type"] = meal_type
+
+        # Добавляем title только если он указан
+        if title:
+            payload["title"] = title
+
+        print(f"[API] Создание плана питания: {payload}")
+        response = self._make_request("POST", "/api/meal-plan/", json=payload)
+        return response.json()
+
+    def get_meal_plan(self, plan_id: int) -> Dict:
+        """Получает план питания по ID"""
+        response = self._make_request("GET", f"/api/meal-plan/{plan_id}/")
+        return response.json()
+
+    def get_meal_plans(self, page: int = 1, page_size: int = 100) -> Dict:
+        """Получает список планов питания"""
+        response = self._make_request("GET", "/api/meal-plan/",
+                                      params={"page": page, "page_size": page_size})
+        return response.json()
+
+    def delete_meal_plan(self, plan_id: int) -> bool:
+        """Удаляет план питания"""
+        response = self._make_request("DELETE", f"/api/meal-plan/{plan_id}/")
+        return response.status_code == 204
+
+    # --- Методы для списка покупок (Shopping List) ---
+
+    def get_shopping_list(self) -> Dict:
+        """Получает список покупок"""
+        response = self._make_request("GET", "/api/shopping-list-entry/")
+        return response.json()
+
+    def test_connection(self) -> bool:
+        """Проверяет соединение с API"""
+        try:
+            data = self.get_recipes(page_size=1)
+            count = data.get('count', 0)
+            print(f"[API] Соединение успешно. Рецептов в БД: {count}")
+
+            # Также проверяем типы питания
+            meal_types = self.get_meal_types(page_size=1)
+            types_count = meal_types.get('count', 0)
+            print(f"[API] Типов питания в БД: {types_count}")
+
+            return True
+        except Exception as e:
+            print(f"[API] Ошибка соединения: {e}")
+            return False
+
+
+if __name__ == "__main__":
+    client = TandoorAPIClient()
+    client.test_connection()

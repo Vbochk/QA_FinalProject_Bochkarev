@@ -1,0 +1,144 @@
+#!/usr/bin/env python
+"""
+Скрипт для инициализации тестовых данных в Tandoor.
+Создаёт необходимые рецепты и типы питания, если их нет.
+"""
+import sys
+from pathlib import Path
+
+# Добавляем корневую директорию в путь
+root_dir = Path(__file__).parent.parent
+sys.path.insert(0, str(root_dir))
+
+from api.client import TandoorAPIClient
+from datetime import date
+
+
+def init_recipes(client):
+    """Создаёт тестовые рецепты с правильной структурой Step"""
+    print("\n=== Проверка рецептов ===")
+    recipes = client.get_recipes()
+    count = recipes.get('count', 0)
+
+    if count > 0:
+        print(f"✅ Уже есть {count} рецептов")
+        # Показываем существующие рецепты
+        for recipe in recipes.get('results', [])[:3]:
+            print(f"  - {recipe.get('name')} (ID: {recipe.get('id')})")
+        return
+
+    print("Создаём тестовые рецепты с правильной структурой...")
+
+    test_recipes = [
+        {
+            "name": "Овсяноблин с бананом",
+            "description": "Простые и вкусные блинчики из овсянки",
+            "steps": [
+                {
+                    "name": "Подготовка ингредиентов",
+                    "order": 1,
+                    "instruction": "Смешать яйцо с овсяными хлопьями"
+                },
+                {
+                    "name": "Добавление банана",
+                    "order": 2,
+                    "instruction": "Добавить размятый банан и перемешать"
+                },
+                {
+                    "name": "Жарка",
+                    "order": 3,
+                    "instruction": "Жарить на сковороде по 2 минуты с каждой стороны"
+                }
+            ],
+            "servings": 1,
+            "working_time": 15,
+            "keywords": [{"name": "завтрак"}, {"name": "быстро"}]
+        },
+        {
+            "name": "Сырники классические",
+            "description": "Нежные сырники из творога",
+            "steps": [
+                {
+                    "name": "Смешивание",
+                    "order": 1,
+                    "instruction": "Смешать творог с яйцом и мукой"
+                },
+                {
+                    "name": "Формовка",
+                    "order": 2,
+                    "instruction": "Сформировать сырники"
+                },
+                {
+                    "name": "Обжарка",
+                    "order": 3,
+                    "instruction": "Обжарить до золотистой корочки с двух сторон"
+                }
+            ],
+            "servings": 4,
+            "working_time": 30,
+            "keywords": [{"name": "завтрак"}, {"name": "творог"}]
+        }
+    ]
+
+    created = 0
+    for recipe_data in test_recipes:
+        try:
+            recipe = client.create_recipe(**recipe_data)
+            print(f"  ✓ {recipe.get('name')} (ID: {recipe.get('id')})")
+            created += 1
+        except Exception as e:
+            print(f"  ✗ Ошибка при создании {recipe_data['name']}: {e}")
+
+    print(f"Создано рецептов: {created}")
+
+
+def init_meal_types(client):
+    """Создаёт тестовые типы питания, если их нет"""
+    print("\n=== Проверка типов питания ===")
+    meal_types = client.get_meal_types()
+    count = meal_types.get('count', 0)
+
+    if count >= 3:
+        print(f"✅ Уже есть {count} типов питания")
+        return
+
+    print("Создаём типы питания...")
+
+    test_types = [
+        {"name": "Завтрак", "order": 1, "time": "08:00:00Z", "color": "#FF5733"},
+        {"name": "Обед", "order": 2, "time": "13:00:00Z", "color": "#33FF57"},
+        {"name": "Ужин", "order": 3, "time": "19:00:00Z", "color": "#3357FF"},
+        {"name": "Перекус", "order": 4, "time": "16:00:00Z", "color": "#FF33F5"}
+    ]
+
+    created = 0
+    for type_data in test_types:
+        try:
+            meal_type = client.create_meal_type(**type_data)
+            print(f"  ✓ {meal_type.get('name')} (ID: {meal_type.get('id')})")
+            created += 1
+        except Exception as e:
+            print(f"  ✗ {type_data['name']}: {e}")
+
+    print(f"Создано типов питания: {created}")
+
+
+def main():
+    print("Инициализация тестовых данных для Tandoor")
+    print("=" * 50)
+
+    client = TandoorAPIClient()
+
+    if not client.test_connection():
+        print("❌ Нет соединения с API. Проверьте токен в .env")
+        return
+
+    init_recipes(client)
+    init_meal_types(client)
+
+    print("\n" + "=" * 50)
+    print("✅ Инициализация завершена")
+
+
+if __name__ == "__main__":
+    main()

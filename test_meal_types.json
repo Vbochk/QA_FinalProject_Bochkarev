@@ -1,0 +1,46 @@
+from dataclasses import dataclass
+from typing import Optional, List
+from datetime import date
+
+
+@dataclass
+class Recipe:
+    """Модель рецепта"""
+    id: int
+    name: str
+    url: Optional[str] = None
+    servings: Optional[int] = None
+
+
+@dataclass
+class MealType:
+    """Модель типа питания"""
+    id: int
+    name: str
+    order: int = 0
+    time: Optional[str] = None
+    color: Optional[str] = None
+    default: bool = False
+
+
+@dataclass
+class MealPlan:
+    """Модель плана питания"""
+    id: int
+    recipe_id: int
+    start_date: date
+    end_date: date
+    meal_type_id: int
+    servings: int = 1
+    title: Optional[str] = None
+
+
+@dataclass
+class ShoppingItem:
+    """Модель элемента списка покупок"""
+    id: int
+    name: str
+    amount: float
+    unit: str
+    recipe_id: Optional[int] = None
+    checked: bool = False
